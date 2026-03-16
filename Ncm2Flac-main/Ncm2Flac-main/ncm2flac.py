@@ -3,37 +3,29 @@ import binascii
 import struct
 import base64
 import json
-import os,sys
+import os
+import sys
 from Crypto.Cipher import AES
-#  此程序用于将网易云音乐的.ncm格式的音乐转换为.flac格式
 from concurrent.futures import ThreadPoolExecutor
 import time
 import numpy as np
 import shutil
-from mutagen.flac import FLAC, Picture
-from mutagen.mp3 import MP3
-from mutagen.id3 import ID3, APIC
-from mutagen.easyid3 import EasyID3
-from PIL import Image
-import io
+from mutagen.flac import FLAC
 import subprocess
 import tempfile
 
 def process_chunk(chunk, key_box, curThread):
-    #print("线程"+str(curThread)+"正在处理数据块")
     chunk = np.frombuffer(chunk, dtype=np.uint8)
     i = np.arange(1, len(chunk) + 1) & 0xff
     j = key_box[i] + key_box[(key_box[i] + i) & 0xff]
     chunk ^= key_box[j & 0xff]
-    #print("线程"+str(curThread)+"处理数据块完成")
     return chunk.tobytes()
 
-def dump(oriPath, tarPath, include_image=False):
+def dump(oriPath, tarPath):
     """
     转换.ncm文件为.flac格式
     :param oriPath: 源文件路径
     :param tarPath: 目标文件夹路径
-    :param include_image: 是否包含封面图片，默认False
     """
     print("正在处理"+oriPath+"...")
     core_key = binascii.a2b_hex("687A4852416D736F356B496E62617857")
@@ -166,31 +158,13 @@ def dump(oriPath, tarPath, include_image=False):
 
 
 
-    # 统一使用FLAC格式处理元数据（所有文件都已转换为FLAC）
+    # 统一使用FLAC格式处理元数据（所有文件都已转换为FLAC，不再处理封面图片）
     try:
         audio = FLAC(mName)
         # 设置元数据
         audio["musicName"] = meta_data["musicName"]
         audio["artist"] = getArtist(meta_data["artist"])
         audio["album"] = meta_data["album"]
-        
-        if image_size > 0 and include_image:
-            # 创建一个Image对象
-            image = Image.open(io.BytesIO(image_data))
-
-            # 创建一个Picture对象
-            pic = Picture()
-            pic.data = image_data
-            pic.type = 3  # 3表示封面前面
-            pic.mime = "image/jpeg"  # 或者 "image/png"
-            pic.width, pic.height = image.size
-            pic.depth = 24  # 颜色深度
-
-            # 将图片添加到FLAC文件的元数据
-            audio.add_picture(pic)
-            print("已添加封面图片")
-        elif image_size > 0 and not include_image:
-            print("跳过封面图片处理（用户选择）")
         
         # 保存元数据到文件
         audio.save()
@@ -410,20 +384,6 @@ if __name__ == '__main__':
     else:
         print("✓ ffmpeg已就绪，可以进行格式转换")
     
-    # 询问是否转换图片
-    while True:
-        include_image_input = input("是否转换封面图片？(y/N，默认N): ").strip().lower()
-        if include_image_input == '' or include_image_input == 'n' or include_image_input == 'no':
-            include_image = False
-            print("将跳过封面图片转换")
-            break
-        elif include_image_input == 'y' or include_image_input == 'yes':
-            include_image = True
-            print("将转换封面图片")
-            break
-        else:
-            print("请输入 Y 或 N")
-    
     try:
         list = os.listdir(oriPath)
         num = len(list)
@@ -440,7 +400,7 @@ if __name__ == '__main__':
             if os.path.isfile(path):
                 startTime = time.time()
                 try:
-                    dump(path, tarPath, include_image)
+                    dump(path, tarPath)
                     endTime = time.time()
                     duration = endTime - startTime
                     print("第"+str(i+1)+"/"+str(num)+"个文件转换完成，用时"+str(round(duration, 2))+"秒")
